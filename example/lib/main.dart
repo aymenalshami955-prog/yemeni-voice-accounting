@@ -1,4 +1,5 @@
 
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -7,6 +8,8 @@ import 'package:whisper_cpp_flutter_plus/whisper_cpp_flutter_plus.dart';
 
 import 'diarization_page.dart';
 import 'benchmark_page.dart';
+import 'wafi_database.dart';
+import 'wafi_parser.dart';
 
 void main() {
   runApp(const WafiApp());
@@ -114,10 +117,8 @@ class WafiHomePage extends StatelessWidget {
                 color: Colors.grey.shade600,
               ),
             ),
-
             const SizedBox(height: 22),
 
-            // إجمالي الديون
             Container(
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
@@ -157,7 +158,6 @@ class WafiHomePage extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // المساعد الصوتي
             InkWell(
               borderRadius: BorderRadius.circular(22),
               onTap: () {
@@ -230,26 +230,10 @@ class WafiHomePage extends StatelessWidget {
               mainAxisSpacing: 12,
               childAspectRatio: 1.35,
               children: [
-                _menuCard(
-                  context,
-                  Icons.people_alt_outlined,
-                  'العملاء',
-                ),
-                _menuCard(
-                  context,
-                  Icons.receipt_long_outlined,
-                  'تسجيل دين',
-                ),
-                _menuCard(
-                  context,
-                  Icons.payments_outlined,
-                  'تسجيل سداد',
-                ),
-                _menuCard(
-                  context,
-                  Icons.bar_chart_outlined,
-                  'التقارير',
-                ),
+                _menuCard(context, Icons.people_alt_outlined, 'العملاء'),
+                _menuCard(context, Icons.receipt_long_outlined, 'تسجيل دين'),
+                _menuCard(context, Icons.payments_outlined, 'تسجيل سداد'),
+                _menuCard(context, Icons.bar_chart_outlined, 'التقارير'),
               ],
             ),
 
@@ -311,7 +295,7 @@ class WafiHomePage extends StatelessWidget {
 }
 
 // ==========================================
-// شاشة التسجيل والتحويل الصوتي - Whisper
+// شاشة التسجيل والتحويل الصوتي
 // ==========================================
 
 class TranscriptionPage extends StatefulWidget {
@@ -355,6 +339,7 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
 
   String? _error;
   String? _vadModelPath;
+  String? _saveMessage;
 
   double? _downloadProgress;
 
@@ -368,6 +353,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
   bool _isLiveTranscribing = false;
   bool _hasModels = false;
   bool _enableVad = true;
+  bool _isSaving = false;
+  bool _isSaved = false;
+
+  WafiOperation? _parsedOperation;
 
   WhisperPerformanceMode _performanceMode =
       WhisperPerformanceMode.balanced;
@@ -383,6 +372,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
     super.initState();
     unawaited(_findAndLoadModels());
   }
+
+  // ==========================================
+  // البحث عن النماذج
+  // ==========================================
 
   Future<void> _findAndLoadModels() async {
     try {
@@ -428,6 +421,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
       _showError('تعذر البحث عن النماذج', error);
     }
   }
+
+  // ==========================================
+  // تحميل النماذج
+  // ==========================================
 
   Future<void> _downloadModels() async {
     setState(() {
@@ -511,6 +508,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
     }
   }
 
+  // ==========================================
+  // تشغيل Whisper
+  // ==========================================
+
   Future<void> _loadModel(String path) async {
     setState(() {
       _isLoading = true;
@@ -545,6 +546,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
     }
   }
 
+  // ==========================================
+  // بدء التسجيل
+  // ==========================================
+
   Future<void> _startRecording() async {
     if (_engine == null) return;
 
@@ -574,6 +579,9 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
         _isRecording = true;
         _confirmedTranscript = '';
         _partialTranscript = '';
+        _parsedOperation = null;
+        _saveMessage = null;
+        _isSaved = false;
         _error = null;
         _status = 'جاري التسجيل... اضغط إيقاف عند الانتهاء.';
       });
@@ -581,6 +589,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
       _showError('تعذر بدء التسجيل', error);
     }
   }
+
+  // ==========================================
+  // إيقاف التسجيل وتحويل الصوت
+  // ==========================================
 
   Future<void> _stopAndTranscribe() async {
     try {
@@ -608,6 +620,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
       }
     }
   }
+
+  // ==========================================
+  // تحويل الصوت إلى نص
+  // ==========================================
 
   Future<void> _transcribe(Float32List samples) async {
     final engine = _engine;
@@ -647,13 +663,18 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
 
       if (!mounted) return;
 
+      final transcript = result.text.trim();
+
       setState(() {
-        _confirmedTranscript = result.text.trim();
+        _confirmedTranscript = transcript;
         _partialTranscript = '';
 
         _status = 'انتهى التحويل خلال '
             '${(result.processingTime.inMilliseconds / 1000).toStringAsFixed(1)} ثانية.';
       });
+
+      // تحليل النص واستخراج العملية
+      _analyzeTranscript(transcript);
     } catch (error) {
       if (mounted) {
         _showError('فشل تحويل الصوت', error);
@@ -672,6 +693,81 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
     }
   }
 
+  // ==========================================
+  // تحليل النص باستخدام محلل وافي
+  // ==========================================
+
+  void _analyzeTranscript(String text) {
+    if (text.trim().isEmpty) {
+      setState(() {
+        _parsedOperation = null;
+        _saveMessage = 'لم يتم التعرف على كلام واضح.';
+      });
+      return;
+    }
+
+    final operation = WafiParser.parse(text);
+
+    setState(() {
+      _parsedOperation = operation;
+      _isSaved = false;
+      _saveMessage = null;
+    });
+  }
+
+  // ==========================================
+  // حفظ العملية في قاعدة البيانات
+  // ==========================================
+
+  Future<void> _saveOperation() async {
+    final operation = _parsedOperation;
+
+    if (operation == null ||
+        !operation.isClear ||
+        _isSaving ||
+        _isSaved) {
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _saveMessage = null;
+    });
+
+    try {
+      await WafiDatabase.instance.saveTransaction(
+        customerName: operation.customerName!,
+        operationType: operation.operationType!,
+        amount: operation.amount!,
+        description: operation.description,
+        originalText: operation.originalText,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _isSaved = true;
+        _saveMessage = 'تم حفظ العملية بنجاح.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _saveMessage = 'تعذر حفظ العملية: $error';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+  // ==========================================
+  // إلغاء التحويل
+  // ==========================================
+
   void _cancelTranscription() {
     _task?.cancel();
 
@@ -679,6 +775,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
       _status = 'جاري إلغاء التحويل...';
     });
   }
+
+  // ==========================================
+  // التحويل المباشر
+  // ==========================================
 
   Future<void> _startLiveTranscription() async {
     final engine = _engine;
@@ -689,6 +789,9 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
       _isStartingLive = true;
       _confirmedTranscript = '';
       _partialTranscript = '';
+      _parsedOperation = null;
+      _saveMessage = null;
+      _isSaved = false;
       _error = null;
       _status = 'جاري طلب إذن الميكروفون...';
     });
@@ -769,15 +872,18 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
 
       if (!mounted) return;
 
-      setState(() {
-        _confirmedTranscript =
-            complete.confirmedText.trim();
+      final transcript = complete.confirmedText.trim();
 
+      setState(() {
+        _confirmedTranscript = transcript;
         _partialTranscript = '';
         _isLiveTranscribing = false;
         _streamTask = null;
         _status = 'انتهى التسجيل المباشر.';
       });
+
+      // تحليل النص النهائي بعد إيقاف الاستماع
+      _analyzeTranscript(transcript);
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -792,6 +898,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
       _streamSubscription = null;
     }
   }
+
+  // ==========================================
+  // اختبار الأداء
+  // ==========================================
 
   Future<void> _openBenchmark() async {
     if (_isBusy || _isRecording || _isLiveTranscribing) {
@@ -816,6 +926,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
     }
   }
 
+  // ==========================================
+  // عرض الأخطاء
+  // ==========================================
+
   void _showError(String message, Object error) {
     if (!mounted) return;
 
@@ -824,6 +938,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
       _status = message;
     });
   }
+
+  // ==========================================
+  // إغلاق الموارد
+  // ==========================================
 
   @override
   void dispose() {
@@ -856,6 +974,10 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
 
     super.dispose();
   }
+
+  // ==========================================
+  // واجهة التسجيل والتحويل
+  // ==========================================
 
   @override
   Widget build(BuildContext context) {
@@ -1105,12 +1227,142 @@ class _TranscriptionPageState extends State<TranscriptionPage> {
                       style: Theme.of(context).textTheme.bodyLarge,
                     ),
             ),
+
+            // ==================================
+            // تفاصيل العملية المستخرجة
+            // ==================================
+
+            if (_parsedOperation != null) ...[
+              const SizedBox(height: 20),
+
+              const Text(
+                'العملية التي فهمها وافي',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _operationDetail(
+                        'اسم العميل',
+                        _parsedOperation!.customerName ?? 'غير محدد',
+                      ),
+
+                      _operationDetail(
+                        'نوع العملية',
+                        _parsedOperation!.operationType == 'debt'
+                            ? 'دين جديد'
+                            : _parsedOperation!.operationType == 'payment'
+                                ? 'سداد'
+                                : 'غير محدد',
+                      ),
+
+                      _operationDetail(
+                        'المبلغ',
+                        _parsedOperation!.amount == null
+                            ? 'غير محدد'
+                            : '${_parsedOperation!.amount} ريال',
+                      ),
+
+                      _operationDetail(
+                        'التفاصيل',
+                        _parsedOperation!.description ?? 'لا توجد تفاصيل',
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      if (!_parsedOperation!.isClear)
+                        Text(
+                          _parsedOperation!.message ??
+                              'لم أتمكن من فهم العملية بالكامل.',
+                          style: const TextStyle(
+                            color: Colors.red,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        )
+                      else
+                        FilledButton.icon(
+                          onPressed: _isSaving || _isSaved
+                              ? null
+                              : _saveOperation,
+                          icon: Icon(
+                            _isSaved ? Icons.check : Icons.save,
+                          ),
+                          label: Text(
+                            _isSaved
+                                ? 'تم الحفظ'
+                                : _isSaving
+                                    ? 'جاري الحفظ...'
+                                    : 'حفظ العملية',
+                          ),
+                        ),
+
+                      if (_saveMessage != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          _saveMessage!,
+                          style: TextStyle(
+                            color: _isSaved
+                                ? Colors.green
+                                : Colors.red,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 }
+
+// ==========================================
+// عرض تفاصيل العملية
+// ==========================================
+
+Widget _operationDetail(String title, String value) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(
+              color: Colors.grey,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+// ==========================================
+// أسماء أوضاع الأداء
+// ==========================================
 
 String _performanceModeLabel(
   WhisperPerformanceMode mode,
