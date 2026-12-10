@@ -56,15 +56,15 @@ class TranscriptionPage extends StatefulWidget {
 }
 
 class _TranscriptionPageState extends State<TranscriptionPage> {
-  static const _whisperModelName = 'ggml-tiny.en.bin';
+  static const _whisperModelName = 'ggml-tiny.bin';
   static final _whisperModelUrl = Uri.parse(
     'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/'
     'ggml-tiny.en.bin',
   );
   static const _vadModelName = 'ggml-silero-v6.2.0.bin';
   static final _vadModelUrl = Uri.parse(
-    'https://huggingface.co/ggml-org/whisper-vad/resolve/main/'
-    'ggml-silero-v6.2.0.bin',
+    'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/'
+'ggml-tiny.bin',
   );
 
   final _modelManager = WhisperModelManager();
