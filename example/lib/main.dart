@@ -21,7 +21,7 @@ TranscribeOptions buildExampleTranscribeOptions({
     throw StateError('The VAD model is not available.');
   }
   final options = TranscribeOptions(
-    language: 'en',
+    language: 'ar',
     tokenTimestamps: tokenTimestamps,
     enableVad: enableVad,
     vadModelPath: enableVad ? vadModelPath : null,
