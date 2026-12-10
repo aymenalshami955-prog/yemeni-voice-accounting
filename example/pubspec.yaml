@@ -1,6 +1,8 @@
 # Maintained by Gurwinder Singh — https://gurwinderdevx.com/
+
+# Maintained by Gurwinder Singh — https://gurwinderdevx.com/
 name: whisper_cpp_flutter_plus_example
-description: Example application demonstrating offline and live whisper.cpp transcription with whisper_cpp_flutter_plus.
+description: Wafi - Yemeni offline voice accounting assistant.
 publish_to: 'none'
 version: 1.0.0+1
 homepage: https://gurwinderdevx.com/
@@ -20,6 +22,8 @@ dependencies:
     sdk: flutter
   whisper_cpp_flutter_plus:
     path: ../
+  sqflite: ^2.4.2
+  path: ^1.9.1
 
 dev_dependencies:
   flutter_lints: ^6.0.0
