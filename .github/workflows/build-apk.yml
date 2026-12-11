@@ -1,5 +1,6 @@
 
 
+
 name: Build Android APK
 
 on:
@@ -32,6 +33,21 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+
+      - name: Prepare AI models
+        working-directory: example
+        run: |
+          mkdir -p assets/models
+
+          curl -L --fail --retry 3 \
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin" \
+            -o assets/models/ggml-tiny.bin
+
+          curl -L --fail --retry 3 \
+            "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin" \
+            -o assets/models/ggml-silero-v6.2.0.bin
+
+          ls -lh assets/models/
 
       - name: Get dependencies
         working-directory: example
